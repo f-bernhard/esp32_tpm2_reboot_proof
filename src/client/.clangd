@@ -1,0 +1,6 @@
+CompileFlags:
+    Remove: [-f*, -m*]
+    Add:
+        - -I${PWD}/bootloader_components/main/include
+        - -I${PWD}/bootloader_components/wolftpm/include
+        - -I${PWD}/bootloader_components/wolftpm

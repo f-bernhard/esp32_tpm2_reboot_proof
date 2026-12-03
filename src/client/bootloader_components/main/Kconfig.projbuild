@@ -1,0 +1,148 @@
+# SPDX-FileCopyrightText: 2026 Fabian Bernhard
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+menu "Bootloader: TPM Attestation Configuration"
+
+    config SSBL_MAX_RETRIES
+        int "Maximum number of retries"
+        default 5
+        range 1 100
+        help
+            Maximum number of retries for TPM operations in the
+            ssbl before giving up.
+
+    choice SSBL_HASH_BACKEND
+        prompt "Hash backend for the boot measurements"
+        default SSBL_HASH_BACKEND_SHA
+        help
+            The bootloader computes the SHA-256 digests of the boot
+            components before extending them into the PCRs.
+
+        config SSBL_HASH_BACKEND_SHA
+            bool "SHA accelerator of the ESP32"
+            help
+                Fast, only the 32 byte digests are sent to the TPM.
+
+        config SSBL_HASH_BACKEND_TPM
+            bool "TPM (over I2C)"
+            help
+                Streams the boot components to the TPM over the (slow) I2C
+                connection, which extends the boot time considerably.
+    endchoice
+
+    config SSBL_HASH_CHUNK_SIZE
+        int "Hash chunk size in bytes"
+        default 1024
+        range 64 4096
+        help
+            Chunk size used when reading boot components from flash for
+            hashing. Larger values use more bootloader memory.
+
+    config SSBL_PCR_NUM_ATTEST
+        int "PCR index for attestation"
+        default 0
+        range 0 15
+        help
+            PCR for the boot measurements (SSBL, partition table, eFuses).
+            The anti-rollback counter is bound via. policy to this PCR holding.
+            PCR 16-23 are not allowed: Some of them can be reset by software (e.g. Debug, PCR16)
+            The verifier (PCR_NUM_ATTEST in verifier.py) must use the same
+            indices (!).
+
+    config SSBL_PCR_NUM_ATTEST_REBOOT
+        int "PCR index for reboot attestation"
+        default 1
+        range 0 15
+
+    config SSBL_PCR_NUM_ATTEST_VERSION
+        int "PCR index for app version attestation"
+        default 2
+        range 0 15
+
+    config SSBL_NV_REBOOT_NONCE_INDEX
+        hex "TPM NV index of the reboot nonce"
+        default 0x01800000
+        range 0x01000000 0x01BFFFFF
+        help
+            NV index used to store the reboot nonce in the TPM.
+
+    config SSBL_NV_ROLLBACK_INDEX
+        hex "TPM NV index of the anti-rollback counter"
+        default 0x01400004
+        range 0x01000000 0x01BFFFFF
+        help
+            NV index holding the anti-rollback counter. The bootloader creates
+            it under the platform hierarchy (TPMA_NV_PLATFORMCREATE). 
+            Must differ from the reboot nonce index.
+
+    config SSBL_GPIO_RESET_PIN
+        int "GPIO used for the global hardware reset"
+        default 26
+        range 0 28
+        help
+            GPIO number (ESP32-C5) connected to the manual reset input (MR)
+            of the TPS3808 supervisor. Its RESET output resets both the ESP
+            (EN) and the TPM (RST), so pulling this GPIO low resets the whole
+            system. The TPM must not be resettable without also resetting the
+            ESP.
+
+    config SSBL_AK_PERSISTENT_HANDLE
+        hex "Persistent TPM handle of the attestation key (AK)"
+        default 0x81000001
+        range 0x81000000 0x81FFFFFF
+        help
+            Persistent handle under which the AK is stored in the TPM.
+            The key is created once and survives reboots.
+
+    config SSBL_SRK_PERSISTENT_HANDLE
+        hex "Persistent TPM handle of the storage root key (SRK)"
+        default 0x81000000
+        range 0x81000000 0x81FFFFFF
+        help
+            Persistent handle under which the SRK is stored in the TPM.
+            Must differ from the AK handle.
+endmenu
+
+
+menu "TPM I2C Configuration"
+
+    config TPM_I2C_ADDR_7BIT
+        hex "TPM I2C address (7-bit)"
+        default 0x2E
+        range 0x08 0x77
+        help
+            7-bit I2C address of the TPM (0x2E for Infineon OPTIGA TPM).
+
+    config TPM_I2C_PORT
+        int "I2C port number"
+        default 0
+        range 0 1
+        help
+            I2C controller used for the TPM (application stage).
+
+    config TPM_I2C_SDA_PIN
+        int "I2C SDA GPIO"
+        default 8
+        range 0 28
+
+    config TPM_I2C_SCL_PIN
+        int "I2C SCL GPIO"
+        default 9
+        range 0 28
+
+    config TPM_I2C_FREQ_HZ
+        int "I2C clock frequency (Hz)"
+        default 50000
+        range 10000 400000
+        help
+            I2C bus frequency.
+
+    config TPM_I2C_GUARD_TIME_US
+        int "I2C guard time between transactions (us)"
+        default 2500
+        range 0 10000
+        help
+            Minimum idle time between I2C transactions required by the TPM.
+            Tested values: 250 and 2500.
+
+endmenu

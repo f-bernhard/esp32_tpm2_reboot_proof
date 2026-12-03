@@ -1,0 +1,281 @@
+<!-- 
+  SPDX-FileCopyrightText: 2026 Fabian Bernhard
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TPM Verifier</title>
+<style>
+  body { font-family: system-ui; margin: 20px; max-width: 1100px; }
+  input, select { width: 100%; padding: 6px; margin-top: 4px; box-sizing: border-box; }
+  button { margin: 4px 4px 0 0; padding: 7px 12px; cursor: pointer; }
+  pre { background: #f6f8fa; padding: 10px; border-radius: 4px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
+  .banner { padding: 10px 14px; border-radius: 4px; margin-top: 10px; font-weight: bold; display: none; }
+  .banner.pass { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+  .banner.fail { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+  .banner.info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+  h3 { margin: 20px 0 4px; } hr { margin: 20px 0; border: none; border-top: 1px solid #ddd; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+  th, td { padding: 6px 8px; border: 1px solid #ddd; text-align: left; }
+  th { background: #f6f8fa; }
+  .tag { padding: 1px 6px; border-radius: 8px; font-size: 11px; font-weight: bold; }
+  .tag.t  { background: #d4edda; color: #155724; }
+  .tag.f  { background: #f8d7da; color: #721c24; }
+  .tag.u  { background: #fff3cd; color: #856404; }
+  .tag.ok { background: #d4edda; color: #155724; }
+  .tag.no { background: #f8d7da; color: #721c24; }
+</style>
+</head>
+<body>
+<h2>TPM Verifier</h2>
+
+<h3>Device</h3>
+<select id="sel"></select>
+<div id="sel_url" style="font-size:11px;color:#666;margin-top:3px"></div>
+
+<h3>Provisioning</h3>
+<div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end">
+  <div>
+    <label>URL</label>
+    <input id="prov_url" placeholder="http://0.0.0.0" value="{{ config_device_url or '' }}">
+    <label style="margin-top:4px;display:block">Name</label>
+    <input id="prov_name" placeholder="optional">
+  </div>
+  <div>
+    <button onclick="provStep(1)">1. Fetch AK (Create new device)</button><br>
+    <button onclick="provStep(2)" style="margin-top:4px">2. Fetch EK Cert</button><br>
+    <button onclick="provStep(3)" style="margin-top:4px">3. Verify EK Chain</button><br>
+    <button onclick="provStep(4)" style="margin-top:4px">4. Set PCR[0] RIM</button>
+    <button onclick="provStep(5)" style="margin-top:4px">5. Certify AK</button>
+  </div>
+</div>
+<div id="prov_msg" style="font-size:12px;margin-top:6px"></div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>URL</th>
+      <th>AK</th>
+      <th>EK Cert</th>
+      <th>EK Valid</th>
+      <th>AK Certify</th>
+      <th>PCR[0] RIM</th>
+      <th>Nonces</th>
+      <th>Trusted</th>
+      <th>Last Attested</th>
+      <th>Last Verified Reboot</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody id="tbl"></tbody>
+</table>
+<hr>
+
+<h3>Attestation</h3>
+<button onclick="verifyQuote()">Verify TPM2_Quote</button>
+<button onclick="rebootNonce()">Reboot with Nonce (NPRP)</button>
+
+<h3>Device</h3>
+<button onclick="dev('status')">Status</button>
+<button onclick="dev('pcr','GET',{index:0})">PCR[0]</button>
+<button onclick="dev('pcr','GET',{index:1})">PCR[1]</button>
+<button onclick="dev('pcr','GET',{index:2})">PCR[2]</button>
+<button onclick="dev('ek')">EK</button>
+<button onclick="dev('ak')">AK</button>
+<button onclick="dev('srk')">SRK</button>
+
+<h3>Generic</h3>
+<button onclick="dev('reboot')">Reboot</button>
+<button onclick="dev('trigger_ota')">Trigger OTA</button>
+
+<div id="b_attest" class="banner"></div>
+<div id="b_reboot" class="banner"></div>
+
+<h4 style="margin-top:20px">Result</h4>
+<div style="display:grid;grid-template-columns:1fr 2fr;gap:10px">
+  <div><b>Attestation OK</b><pre id="p_ok">-</pre><b>TPMS_ATTEST</b><pre id="p_att">-</pre></div>
+  <div><b>Raw</b><pre id="p_raw">-</pre></div>
+</div>
+
+<script>
+let devs = {};
+
+const did  = () => document.getElementById('sel').value;
+const durl = () => devs[did()]?.device_url || document.getElementById('prov_url').value.trim();
+const body = (x={}) => ({device_id: did(), device_url: durl(), ...x});
+
+const post = (url, b) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)}).then(r=>r.json());
+const get = (url) => fetch(url).then(r=>r.json());
+
+async function dev(action, method='GET', params={}) {
+  hide();
+  const q = new URLSearchParams({device_url: durl(), device_id: did(), ...params});
+  const data = method === 'GET'
+    ? await get(`/api/device/${action}?${q}`)
+    : await post(`/api/device/${action}`, body());
+  raw(data);
+}
+
+//display data
+function show(data) {
+  if (data.attestation_ok !== undefined)
+    document.getElementById('p_ok').textContent = JSON.stringify(data.attestation_ok, null, 2);
+  if (data.attested_data_parsed !== undefined)
+    document.getElementById('p_att').textContent = JSON.stringify(data.attested_data_parsed, null, 2);
+  const r = {...data}; delete r.attested_data_parsed; delete r.attestation_ok;
+  document.getElementById('p_raw').textContent = JSON.stringify(r, null, 2);
+}
+function raw(data) { document.getElementById('p_raw').textContent = JSON.stringify(data, null, 2); }
+function banner(id, cls, msg) { const e=document.getElementById(id); e.className='banner '+cls; e.textContent=msg; e.style.display='block'; }
+function hide() { document.getElementById('b_attest').style.display='none'; document.getElementById('b_reboot').style.display='none'; }
+const req = () => { if (!did()) { alert('Select a device first'); return false; } return true; };
+
+//show devices
+async function load() {
+  devs = await get('/api/devices');
+  const sel = document.getElementById('sel');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">-- select --</option>';
+  for (const [id, d] of Object.entries(devs))
+    sel.innerHTML += `<option value="${id}">${d.name||id} - ${d.device_url}</option>`;
+  if (prev && devs[prev]) sel.value = prev;
+  sel.onchange();
+  renderTable();
+}
+
+function tag(val, labels=['OK','FAILED','-']) {
+  if (val === true)  return `<span class="tag ok">${labels[0]}</span>`;
+  if (val === false) return `<span class="tag no">${labels[1]}</span>`;
+  return `<span class="tag u">${labels[2]}</span>`;
+}
+
+function renderTable() {
+  document.getElementById('tbl').innerHTML = '';
+  for (const [id, d] of Object.entries(devs)) {
+    const trusted = d.trusted===true ? '<span class="tag t">TRUSTED</span>'
+                  : d.trusted===false ? '<span class="tag f">UNTRUSTED</span>'
+                  : '<span class="tag u">UNKNOWN</span>';
+    const pcr = d.expected_pcr_0 ? 'passed' + d.expected_pcr_0.slice(0,12)+'...' : '-';
+    const last = d.last_attested ? new Date(d.last_attested).toLocaleString() : '-';
+    const lvr  = d.last_verified_reboot ? new Date(d.last_verified_reboot).toLocaleString() : '-';
+    const ver = d.last_attested_version ? ` (${d.last_attested_version})` : '';
+    document.getElementById('tbl').innerHTML += `<tr>
+      <td>${d.name||''}</td>
+      <td>${d.device_url}</td>
+      <td>${tag(true)}</td>
+      <td>${tag(d.ek_cert_stored)}</td>
+      <td>${tag(d.ek_chain_valid)}</td>
+      <td>${tag(d.ak_certify_ok)}</td>
+      <td style="font-size:11px;font-family:monospace">${pcr}</td>
+      <td>${d.reboot_nonce_count||0}</td>
+      <td>${trusted}</td>
+      <td style="font-size:11px">${last}${ver}</td>
+      <td style="font-size:11px">${lvr}</td>
+      <td><button onclick="del('${id}')" style="padding:2px 6px;font-size:11px">✕</button></td>
+    </tr>`;
+  }
+}
+
+document.getElementById('sel').onchange = function() {
+  document.getElementById('sel_url').textContent = devs[this.value]?.device_url || '';
+};
+async function del(id) { if (confirm('Delete?')) { await fetch(`/api/devices/${id}`,{method:'DELETE'}); load(); } }
+
+//provisioning
+function pmsg(msg, ok=null) {
+  const e = document.getElementById('prov_msg');
+  e.textContent = msg;
+  e.style.color = ok===true ? '#155724' : ok===false ? '#721c24' : '#666';
+}
+
+async function provStep(step) {
+  if (step === 1) {
+    const url = document.getElementById('prov_url').value.trim();
+    if (!url) { pmsg('Enter URL first', false); return; }
+    pmsg('Fetching AK...');
+    const d = await post('/api/provision/fetch_ak', {device_url: url, name: document.getElementById('prov_name').value.trim()});
+    if (d.ak_fetched) {
+      pmsg('Device added (' + d.device_id + ')', true);
+      await load();
+      document.getElementById('sel').value = d.device_id;
+      document.getElementById('sel').onchange();
+    } else pmsg('failed' + (d.error||'failed'), false);
+
+  } else if (step === 2) {
+    if (!req()) return;
+    pmsg('Fetching EK cert...');
+    const d = await post('/api/provision/fetch_ek_cert', {device_id: did()});
+    pmsg(d.ek_cert_stored ? 'EK cert stored' : 'failed'+(d.error||'failed'), !!d.ek_cert_stored);
+    if (d.ek_cert_stored) load();
+
+  } else if (step === 3) {
+    if (!req()) return;
+    pmsg('Verifying EK chain...');
+    const d = await post('/api/verify_ek', body());
+    if (d.chain_valid) pmsg('EK chain valid, genuine Infineon SLB9673', true);
+    else pmsg('EK chain invalid: ' + (d.error||''), false);
+    raw(d); load();
+
+  } else if (step === 4) {
+    if (!req()) return;
+    pmsg('Reading PCR[0]...');
+    const d = await post('/api/provision/fetch_pcr0', {device_id: did()});
+    pmsg(d.pcr0_stored ? 'PCR[0] baseline: '+d.expected_pcr_0 : 'failed'+(d.error||'failed'), !!d.pcr0_stored);
+    if (d.pcr0_stored) load();
+  } else if (step == 5) {
+    if (!req()) return;
+    pmsg('Certifying AK...');
+    const d = await post('/api/device/ak_certify', body());
+    pmsg(d.certify_ok ? 'AK certify passed' : 'AK certify failed: '+(d.error||''), !!d.certify_ok);
+    raw(d); load();
+  }
+}
+
+//attestation
+async function verifyQuote() {
+  if (!req()) return; hide();
+  const data = await post('/api/verify', body());
+  show(data); load();
+  banner('b_attest', data.attestation_ok?'pass':'fail',
+    data.attestation_ok ? 'Attestation passed' : 'Attestation failed');
+  const rv = data.reboot_verification, vv = data.version_verification;
+  if (rv) banner('b_reboot', rv.ok?'pass':'fail',
+    rv.ok ? `Reboot verified at ${rv.reboot_timestamp}. Version: ${vv?.version}`
+          : `Reboot not verified: ${rv.message||rv.error}`);
+  else if (data.reboot_pcr_set === false)
+    banner('b_reboot', 'info', `Normal boot. Version: ${vv?.version}`);
+}
+
+async function verifyEk() {
+  if (!req()) return; hide();
+  const data = await post('/api/verify_ek', body());
+  raw(data); load();
+  banner('b_attest', data.chain_valid?'pass':'fail',
+    data.chain_valid ? 'EK_Hierarchy verified, genuine Infineon SLB9673' : 'EK_Hierarchy verification failed');
+}
+
+async function certifyAk() {
+  if (!req()) return; hide();
+  const data = await post('/api/device/ak_certify', body());
+  show(data);
+  banner('b_attest', data.certify_ok?'pass':'fail',
+    data.certify_ok ? 'AK certify passed' : 'AK certify failed: '+(data.error||''));
+}
+
+async function rebootNonce() {
+  if (!req()) return; hide();
+  const data = await post('/api/device/reboot_nonce', body());
+  raw(data);
+  if (data.stored_in_db) {
+    banner('b_reboot', 'info', 'Reboot initiated, nonce stored. Next attestation will verify PCR[1] too');
+    load();
+  }
+}
+
+load();
+</script>
+</body>
+</html>

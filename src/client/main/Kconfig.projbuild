@@ -1,0 +1,55 @@
+menu "APP: I2C WolfTPM Configuration"
+
+    orsource "$IDF_PATH/examples/common_components/env_caps/$IDF_TARGET/Kconfig.env_caps"
+
+    config I2C_MASTER_SCL
+        int "SCL GPIO Num"
+        range ENV_GPIO_RANGE_MIN ENV_GPIO_OUT_RANGE_MAX
+        default 9 if IDF_TARGET_ESP32 || IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3
+        default 9
+        help
+            GPIO number for I2C Master clock line. This should match the bootloader TPM config.
+
+    config I2C_MASTER_SDA
+        int "SDA GPIO Num"
+        range ENV_GPIO_RANGE_MIN ENV_GPIO_OUT_RANGE_MAX
+        default 8 if IDF_TARGET_ESP32 || IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3
+        default 8
+        help
+            GPIO number for I2C Master data line. This should match the bootloader TPM config.
+
+endmenu
+
+menu "WiFi Configuration"
+
+    config WIFI_SSID
+        string "WiFi SSID"
+        default "myssid"
+        help
+            SSID of the WiFi network to connect to.
+
+    config WIFI_PASSWORD
+        string "WiFi Password"
+        default "mypassword"
+        help
+            Password of the WiFi network.
+
+endmenu
+
+menu "OTA Configuration"
+
+    config OTA_MANIFEST_URL
+        string "OTA manifest URL"
+        default "https://example.com/releases/download/latest/ota-manifest.json"
+        help
+            HTTPS URL of the OTA manifest JSON. The server certificate
+            must match the one embedded via certs/ota_server_cert.pem.
+
+    config OTA_AUTH_TOKEN
+        string "OTA server access token"
+        default ""
+        help
+            Optional access token sent as "Authorization: token <value>"
+            header, e.g. for releases in a private git repository.
+            Leave empty to send no Authorization header.
+endmenu

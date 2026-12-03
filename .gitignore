@@ -1,0 +1,21 @@
+#esp-idf build output and local configuration
+build/
+sdkconfig
+sdkconfig.old
+compile_commands.json
+managed_components/
+.cache/
+.vscode/
+
+#keys, certificates and credentials
+secrets/
+
+#verifier database
+src/server/db.json
+
+#python
+__pycache__/
+
+#measurements and adv. analysis
+results/
+tools/

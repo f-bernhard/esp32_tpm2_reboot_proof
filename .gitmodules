@@ -1,0 +1,6 @@
+[submodule "src/wolfTPM"]
+	path = src/wolfTPM
+	url = https://github.com/f-bernhard/wolfTPM
+[submodule "src/wolfSSL"]
+	path = src/wolfSSL
+	url = https://github.com/f-bernhard/wolfssl
