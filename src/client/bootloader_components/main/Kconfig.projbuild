@@ -139,7 +139,7 @@ menu "TPM I2C Configuration"
 
     config TPM_I2C_GUARD_TIME_US
         int "I2C guard time between transactions (us)"
-        default 2500
+        default 250
         range 0 10000
         help
             Minimum idle time between I2C transactions required by the TPM.
