@@ -132,7 +132,7 @@ menu "TPM I2C Configuration"
 
     config TPM_I2C_FREQ_HZ
         int "I2C clock frequency (Hz)"
-        default 50000
+        default 100000
         range 10000 400000
         help
             I2C bus frequency.
