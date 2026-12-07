@@ -10,7 +10,6 @@
 
 #include "anti_rollback.h"
 #include "ssbl_util.h"
-#include "util.h"
 #include "wolftpm/tpm2.h"
 
 static int select_partition_number(bootloader_state_t *bs);
