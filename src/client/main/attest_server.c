@@ -310,10 +310,8 @@ esp_err_t handler_attest(httpd_req_t *req) {
     return ESP_FAIL;
   }
 
-  /* if there was no reboot nonce at bootloader stage, 0x111.. was extended into
-   * PCR_NUM_ATTEST_REBOOT. compare against the reference value
-   * sha256(0x000.. || 0x111..). 
-   * this pcr is only included in the quote if a nonce-based reboot happened. */
+  /* read PCR_NUM_ATTEST_REBOOT: reboot nonce or 0x11 - filler on a normal boot. PCR[1] is always quoted, 
+  * the verifier then distinguishes between both cases */
   byte pcr_num_attest_reboot_val[32];
   rc = wolfTPM2_ReadPCR(s_dev, PCR_NUM_ATTEST_REBOOT, TPM_ALG_SHA256,
                         pcr_num_attest_reboot_val, &pcr_sz);
@@ -324,7 +322,6 @@ esp_err_t handler_attest(httpd_req_t *req) {
                         "PCR read failed");
     return ESP_FAIL;
   }
-  bool reboot_pcr_set = reboot_pcr_nonce_exists(pcr_num_attest_reboot_val);
 
   /* read PCR_NUM_ATTEST_VERSION */
   byte pcr_num_attest_version_val[32];
@@ -364,15 +361,10 @@ esp_err_t handler_attest(httpd_req_t *req) {
   in.PCRselect.pcrSelections[0].sizeofSelect = 3;
   in.PCRselect.pcrSelections[0].pcrSelect[PCR_NUM_ATTEST / 8] |=
       (1 << (PCR_NUM_ATTEST % 8));
+  in.PCRselect.pcrSelections[0].pcrSelect[PCR_NUM_ATTEST_REBOOT / 8] |=
+      (1 << (PCR_NUM_ATTEST_REBOOT % 8));
   in.PCRselect.pcrSelections[0].pcrSelect[PCR_NUM_ATTEST_VERSION / 8] |=
       (1 << (PCR_NUM_ATTEST_VERSION % 8));
-
-  if (reboot_pcr_set) {
-    in.PCRselect.pcrSelections[0].pcrSelect[PCR_NUM_ATTEST_REBOOT / 8] |=
-        (1 << (PCR_NUM_ATTEST_REBOOT % 8));
-    ESP_LOGI(TAG, "Included PCR[%d] (reboot nonce) in quote",
-             PCR_NUM_ATTEST_REBOOT);
-  }
 
   int64_t t_quote_start = esp_timer_get_time();
   rc = TPM2_Quote(&in, &out);
@@ -408,13 +400,8 @@ esp_err_t handler_attest(httpd_req_t *req) {
   cJSON_AddNumberToObject(r, "pcr_num_attest_idx", PCR_NUM_ATTEST);
   cJSON_AddStringToObject(r, "pcr_num_attest_hex", pcr_num_attest_hex);
 
-  if (reboot_pcr_set) {
-    cJSON_AddStringToObject(r, "pcr_num_attest_reboot_hex",
-                            pcr_num_attest_reboot_hex);
-    cJSON_AddNumberToObject(r, "pcr_num_attest_reboot_idx",
-                            PCR_NUM_ATTEST_REBOOT);
-    cJSON_AddNumberToObject(r, "reboot_pcr_set", 1);
-  }
+  cJSON_AddStringToObject(r, "pcr_num_attest_reboot_hex", pcr_num_attest_reboot_hex);
+  cJSON_AddNumberToObject(r, "pcr_num_attest_reboot_idx", PCR_NUM_ATTEST_REBOOT);
 
   cJSON_AddNumberToObject(r, "pcr_num_attest_version_idx",
                           PCR_NUM_ATTEST_VERSION);
@@ -561,8 +548,8 @@ esp_err_t attest_server_start(WOLFTPM2_DEV *dev, WOLFTPM2_KEY *ak,
   ESP_LOGI(TAG, "POST /reboot_nonce - {\"nonce\": <hex>} reboot with nonce");
   ESP_LOGI(TAG, "GET  /reboot       - Normal reboot (no nonce)");
   ESP_LOGI(TAG, "POST /attest       - {\"nonce\": <hex>} TPM2_Quote of "
-                "PCR[%d,%d] (+PCR[%d] after nonce reboot)",
-           PCR_NUM_ATTEST, PCR_NUM_ATTEST_VERSION, PCR_NUM_ATTEST_REBOOT);
+                "PCR[%d,%d,%d]",
+           PCR_NUM_ATTEST, PCR_NUM_ATTEST_REBOOT, PCR_NUM_ATTEST_VERSION);
   ESP_LOGI(TAG, "POST /ak_certify   - {\"nonce\": <hex>} TPM2_Certify of AK");
   ESP_LOGI(TAG, "GET  /trigger_ota  - Check for and install OTA update");
   return ESP_OK;

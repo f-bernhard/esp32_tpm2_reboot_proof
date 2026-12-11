@@ -80,10 +80,6 @@ int read_print_pcr(WOLFTPM2_DEV *dev, uint8_t pcr_num);
 
 int reboot_nonce_write(WOLFTPM2_DEV *dev, const uint8_t nonce[32]);
 
-/* true if a reboot nonce (and not the 0x111.. filler) was extended into the
- * reboot pcr by the bootloader*/
-bool reboot_pcr_nonce_exists(const uint8_t reboot_pcr[32]);
-
 /* read endorsement key */
 int tpm_ek_read(WOLFTPM2_DEV *dev, WOLFTPM2_KEY *ek);
 

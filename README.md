@@ -23,9 +23,9 @@ für Bare-Metal TPM 2.0 Attestation auf ressourcenarmen IoT-Geräten"
    records its creation time.
 2. The application stores the nonce in the TPM NV-Area and resets
    microcontroller and TPM together through the TPS3808 supervisor.
-3. The bootloader reads the nonce, extends it into PCR 1 and deletes it from
+3. The bootloader reads the nonce, extends it into PCR[1] and deletes it from
    NV memory before any application code runs.
-4. The verifier requests a quote via `POST /attest`. PCR 1 can only hold
+4. The verifier requests a quote via `POST /attest`. PCR[1] can only hold
    SHA-256(0 || nonce) if the nonce was extended into a freshly reset
    register, so a matching quote proves that a verified boot took place after
    the nonce was created.
@@ -36,17 +36,17 @@ The custom second-stage bootloader (`src/client/bootloader_components`)
 runs a TPM stack without operating system, heap or driver framework, using a
 bit-banged I2C implementation. On every boot it
 
-1. checks that PCR 0-2 hold their reset values and otherwise resets the board
+1. checks that PCR[0..2] hold their reset values and otherwise resets the board
 2. reads the anti-rollback counter from a TPM NV index whose policy requires
-   PCR 0 to be zero, so that only the bootloader can access it
+   PCR[0] to be zero, so that only the bootloader can access it
 3. verifies the selected application image and boots it only if its build
    number is equal or above the counter; otherwise it falls back to the verified
    image with the highest build number and halts if none exists. The counter
    is raised to the build number of the booted image
-4. extends the reboot nonce into PCR 1, or a constant filler value on a normal
+4. extends the reboot nonce into PCR[1], or a constant filler value on a normal
    boot
 5. extends the hashes of the bootloader, the partition table and the security
-   eFuses into PCR 0, and the hash of the application version into PCR 2
+   eFuses into PCR[0], and the hash of the application version into PCR[2]
 6. disables the TPM platform hierarchy, so that the application can neither
    delete nor redefine the counter index, and starts the application.
 
@@ -55,8 +55,8 @@ If any of these steps fails, the board resets.
 ### Application and OTA updates
 
 The application (`src/client/main`) connects to Wi-Fi, loads the TPM keys
-(EK, SRK, AK) and serves the device API over HTTP. A quote covers PCR 0 and 2,
-and additionally PCR 1 after a reboot with nonce.
+(EK, SRK, AK) and serves the device API over HTTP. A quote covers PCR[0..2]. PCR[1]
+holds either the reboot nonce or, after a normal boot, the filler value.
 
 `GET /trigger_ota` checks the manifest at `CONFIG_OTA_MANIFEST_URL`:
 
@@ -206,7 +206,7 @@ If it differs from CA 059, `MFG_CA_PATH` in `src/server/app.py` has to be
 adjusted.
 
 Enrollment consists of the provisioning steps 1-5 in the UI: fetch AK, fetch
-EK certificate, verify EK chain, set PCR 0 reference, certify AK. Afterwards,
+EK certificate, verify EK chain, set PCR[0] reference, certify AK. Afterwards,
 "Verify TPM2_Quote" attests the device, and "Reboot with Nonce (NPRP)"
 followed by another verification checks the reboot proof.
 

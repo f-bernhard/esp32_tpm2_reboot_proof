@@ -24,6 +24,8 @@ PCR_NUM_ATTEST         = 0
 PCR_NUM_ATTEST_REBOOT  = 1
 PCR_NUM_ATTEST_VERSION = 2
 
+#pcr1 after a boot without reboot nonce: sha256(0x00*32 || 0x11*32)
+REBOOT_PCR_FILLER = hashlib.sha256(bytes(32) + b"\x11" * 32).hexdigest()
 
 class Verifier:
     def __init__(self, timeout: int = 20):
@@ -56,7 +58,6 @@ class Verifier:
             rj = resp.json()
             quoted_hex = rj["quoted"]
             sig_hex = rj["signature"]
-            reboot_pcr_set = bool(rj.get("reboot_pcr_set", False))
             pcr_num_attest_reboot_hex = rj.get("pcr_num_attest_reboot_hex", "")
             pcr_num_attest_hex = rj.get("pcr_num_attest_hex", "")
             pcr_num_attest_version_hex = rj.get("pcr_num_attest_version_hex", "")
@@ -90,9 +91,8 @@ class Verifier:
 
         #selected pcrs, the tpm hashes them in ascending index order
         selected = {PCR_NUM_ATTEST: pcr_num_attest_hex,
+                    PCR_NUM_ATTEST_REBOOT: pcr_num_attest_reboot_hex,
                     PCR_NUM_ATTEST_VERSION: pcr_num_attest_version_hex}
-        if reboot_pcr_set and pcr_num_attest_reboot_hex:
-            selected[PCR_NUM_ATTEST_REBOOT] = pcr_num_attest_reboot_hex
         pcr_list = [selected[i] for i in sorted(selected)]
 
         #the quote must cover exactly these pcrs of the sha256 bank. otherwise a
@@ -110,13 +110,12 @@ class Verifier:
         out["expected_pcr_match"] = (pcr_num_attest_hex == expected_pcr_0)
         out["expected_pcr_0"] = expected_pcr_0
 
-        #verify pcr1 (reboot) against rim (db nonce)
+        #verify pcr1 (reboot): the filler means normal boot, any other value must match the most recent stored nonce
+        reboot_pcr_set = (pcr_num_attest_reboot_hex != REBOOT_PCR_FILLER)
         out["reboot_pcr_set"] = reboot_pcr_set
-        if reboot_pcr_set and pcr_num_attest_reboot_hex:
-            out["reboot_pcr"] = pcr_num_attest_reboot_hex
-            reboot_result = self.verify_reboot_pcr(stored_reboot_nonce, pcr_num_attest_reboot_hex)
-            out["reboot_verification"] = reboot_result
-
+        out["reboot_pcr"] = pcr_num_attest_reboot_hex
+        if reboot_pcr_set:
+            out["reboot_verification"] = self.verify_reboot_pcr(stored_reboot_nonce, pcr_num_attest_reboot_hex)
 
         #verify pcr2 (version)
         out["version_verification"] = self.verify_version_pcr(version_str, pcr_num_attest_version_hex)

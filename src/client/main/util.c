@@ -10,13 +10,6 @@
 
 static const char *TAG = "util";
 
-/*expected pcr value if filled with 0x111.. by the bootloader:
- * sha256(0x00 * 32 || 0x11 * 32), pre-calculated*/
-static const uint8_t expected_filler_pcr[32] = {
-    0x88, 0x78, 0xb1, 0x5a, 0x7d, 0x6a, 0x3a, 0x4f, 0x46, 0x4e, 0x8f,
-    0x9f, 0x42, 0x59, 0x1d, 0xbc, 0x0c, 0xf4, 0xbe, 0xde, 0xa0, 0xec,
-    0x30, 0x90, 0x03, 0xd2, 0xb2, 0xee, 0x53, 0x65, 0x5e, 0xf8};
-
 void get_app_sha256_hex(char *out_str) {
   const esp_app_desc_t *app_desc = esp_app_get_description();
   if (!app_desc || !out_str) {
@@ -173,17 +166,6 @@ int reboot_nonce_write(WOLFTPM2_DEV *dev, const uint8_t nonce[32]) {
   esp_rom_printf("\n");
 
   return TPM_RC_SUCCESS;
-}
-
-bool reboot_pcr_nonce_exists(const uint8_t reboot_pcr[32]) {
-  if (memcmp(reboot_pcr, expected_filler_pcr, 32) == 0) {
-    ESP_LOGI(TAG, "PCR[%d] (reboot nonce pcr) was 0x111.. in ssbl, skipping "
-                  "for quote", PCR_NUM_ATTEST_REBOOT);
-    return false;
-  }
-  ESP_LOGI(TAG, "PCR[%d] (reboot nonce pcr) is valid, quoting this pcr too",
-           PCR_NUM_ATTEST_REBOOT);
-  return true;
 }
 
 int tpm_handle_exists(WOLFTPM2_DEV *dev, TPM_HANDLE handle) {
